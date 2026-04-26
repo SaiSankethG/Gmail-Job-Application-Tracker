@@ -1,0 +1,24 @@
+{
+  "excel_path": "Job_Application_Tracker_v2.xlsx",
+  "sheet_name": "Applications",
+  "credentials_path": "credentials.json",
+  "token_path": "token.json",
+  "processed_state_path": "processed_messages.json",
+  "log_file": "logs/job_application_tracker.log",
+  "lookback_days": 30,
+  "max_messages": 100,
+  "confirmation_keywords": [
+    "Thank you for applying",
+    "Thank you for your application",
+    "Thank you for taking the time to submit your application",
+    "application received"
+  ],
+  "rejection_keywords": [
+    "we regret to inform",
+    "not moving forward"
+  ],
+  "sender_filters": [],
+  "enable_link_enrichment": true,
+  "link_fetch_timeout_seconds": 8,
+  "max_links_to_fetch_per_email": 3
+}
