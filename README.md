@@ -1,6 +1,6 @@
 # Gmail Job Application Tracker
 
-Production-ready Python automation for reading Gmail job application emails and updating an Excel tracker in place.
+ Python automation for reading Gmail job application emails and updating an Excel tracker in place.
 
 ## Architecture Overview
 
