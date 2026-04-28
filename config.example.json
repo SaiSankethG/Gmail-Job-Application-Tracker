@@ -10,12 +10,12 @@
   "confirmation_keywords": [
     "Thank you for applying",
     "Thank you for your application",
-    "Thank you for taking the time to submit your application",
-    "application received"
+    "Thank you for taking the time to submit your application"
   ],
   "rejection_keywords": [
     "we regret to inform",
-    "not moving forward"
+    "not moving forward",
+    "unfortunately"
   ],
   "sender_filters": [],
   "enable_link_enrichment": true,

@@ -71,6 +71,22 @@ the OAuth consent screen blocked the account. In Google Cloud Console, open
 Gmail account you are signing in with under `Audience` / `Test users`. Also confirm the
 Gmail API is enabled in the same Google Cloud project as the OAuth client.
 
+## Enrich Existing Excel Rows
+
+To fetch details from existing `Job Link` values and fill blank supported columns such as `Location`, `Work Type`, and `Salary / CTC Range`, run:
+
+```bash
+python -m job_tracker --config config.json --enrich-existing
+```
+
+To test only a few rows:
+
+```bash
+python -m job_tracker --config config.json --enrich-existing --max-enrich-rows 5
+```
+
+The script only writes to columns that are present in the workbook and fills blank or placeholder values. It does not overwrite manually entered values. Some job portals require login or JavaScript, so those links may not expose location/salary through a simple fetch.
+
 ## Daily Schedule
 
 ### macOS/Linux cron

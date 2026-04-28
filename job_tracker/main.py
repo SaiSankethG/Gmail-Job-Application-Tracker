@@ -11,7 +11,7 @@ from googleapiclient.errors import HttpError
 from .config import TrackerConfig, load_config
 from .excel_store import ExcelApplicationStore, ensure_workbook_exists
 from .gmail_client import build_gmail_service, fetch_message, search_messages
-from .parser import parse_email
+from .parser import enrich_single_link, parse_email
 from .state_store import ProcessedMessageStore
 
 
@@ -27,6 +27,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Update job application Excel tracker from Gmail.")
     parser.add_argument("--config", default="config.json", help="Path to config JSON file.")
     parser.add_argument("--dry-run", action="store_true", help="Parse emails without writing Excel/state.")
+    parser.add_argument("--enrich-existing", action="store_true", help="Enrich blank Excel fields from existing Job Link values, then exit.")
+    parser.add_argument("--max-enrich-rows", type=int, default=None, help="Limit rows checked by --enrich-existing.")
     args = parser.parse_args()
 
     config = load_config(args.config)
@@ -34,7 +36,10 @@ def main() -> None:
     logger.info("Starting Gmail job application tracker.")
 
     try:
-        run(config, dry_run=args.dry_run, logger=logger)
+        if args.enrich_existing:
+            enrich_existing(config, logger=logger, max_rows=args.max_enrich_rows)
+        else:
+            run(config, dry_run=args.dry_run, logger=logger)
     except FileNotFoundError as exc:
         logger.error("%s", exc)
         sys.exit(2)
@@ -44,6 +49,21 @@ def main() -> None:
     except Exception:
         logger.exception("Job application tracker failed.")
         raise
+
+
+def enrich_existing(config: TrackerConfig, logger: logging.Logger, max_rows: int | None) -> None:
+    ensure_workbook_exists(config.excel_path, config.sheet_name, logger)
+    excel_store = ExcelApplicationStore(config.excel_path, config.sheet_name, logger)
+    checked, updated = excel_store.enrich_existing_rows(
+        enrich_single_link,
+        timeout_seconds=config.link_fetch_timeout_seconds,
+        max_rows=max_rows,
+    )
+    logger.info("Existing row enrichment finished. checked=%d updated=%d", checked, updated)
+    print("\nExisting row enrichment")
+    print("-----------------------")
+    print(f"Rows checked: {checked}")
+    print(f"Rows updated: {updated}")
 
 
 def run(config: TrackerConfig, dry_run: bool, logger: logging.Logger) -> None:

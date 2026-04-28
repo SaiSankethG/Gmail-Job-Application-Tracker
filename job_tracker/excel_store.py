@@ -166,6 +166,92 @@ class ExcelApplicationStore:
             workbook.save(self.excel_path)
         return result
 
+    def enrich_existing_rows(
+        self,
+        enrich_link,
+        timeout_seconds: int,
+        max_rows: int | None = None,
+    ) -> tuple[int, int]:
+        workbook = load_workbook(self.excel_path)
+        if self.sheet_name not in workbook.sheetnames:
+            raise ValueError(f"Sheet '{self.sheet_name}' not found in {self.excel_path}")
+
+        sheet = workbook[self.sheet_name]
+        headers = self._header_map(sheet)
+        self._validate_headers(headers)
+
+        checked = 0
+        updated = 0
+        last_row = self._last_application_data_row(sheet, headers)
+        for row_number in range(2, last_row + 1):
+            if max_rows is not None and checked >= max_rows:
+                break
+            link = self._cell_value(sheet, headers, row_number, "Job Link")
+            if not link:
+                continue
+            if not self._row_needs_optional_enrichment(sheet, headers, row_number):
+                continue
+
+            checked += 1
+            enriched = enrich_link(str(link), timeout_seconds, self.logger)
+            if not enriched:
+                continue
+
+            changed = False
+            for column_name, field_name in (
+                ("Company Name", "company_name"),
+                ("Position / Role", "position"),
+                ("Job ID", "job_id"),
+                ("Location", "location"),
+                ("Work Type", "work_type"),
+                ("Salary / CTC Range", "salary"),
+            ):
+                before = self._cell_value(sheet, headers, row_number, column_name)
+                self._fill_blank_optional(sheet, headers, row_number, column_name, enriched.get(field_name))
+                after = self._cell_value(sheet, headers, row_number, column_name)
+                changed = changed or before != after
+
+            if changed:
+                updated += 1
+
+        if updated:
+            workbook.save(self.excel_path)
+        return checked, updated
+
+    def _row_needs_optional_enrichment(
+        self,
+        sheet: Worksheet,
+        headers: dict[str, int],
+        row_number: int,
+    ) -> bool:
+        for column_name in ("Location", "Work Type", "Salary / CTC Range"):
+            column = headers.get(_normalize_header(column_name))
+            if not column:
+                continue
+            value = sheet.cell(row=row_number, column=column).value
+            if value in (None, "", "not-disclosed", "not disclosed"):
+                return True
+        return False
+
+    def _cell_value(
+        self,
+        sheet: Worksheet,
+        headers: dict[str, int],
+        row_number: int,
+        column_name: str,
+    ) -> Any:
+        column = headers.get(_normalize_header(column_name))
+        if not column:
+            return None
+        return sheet.cell(row=row_number, column=column).value
+
+    def _last_application_data_row(self, sheet: Worksheet, headers: dict[str, int]) -> int:
+        last_data_row = 1
+        for row_number in range(2, sheet.max_row + 1):
+            if self._row_has_application_data(sheet, headers, row_number):
+                last_data_row = row_number
+        return last_data_row
+
     def _header_map(self, sheet: Worksheet) -> dict[str, int]:
         headers: dict[str, int] = {}
         for cell in sheet[1]:
@@ -223,8 +309,9 @@ class ExcelApplicationStore:
         self._set_if_present(sheet, headers, row_number, "Position / Role", app.position)
         self._set_if_present(sheet, headers, row_number, "Job ID", app.job_id)
         self._set_if_present(sheet, headers, row_number, "Job Link", app.job_link)
-        self._set_optional(sheet, headers, row_number, "Work Type", "not-disclosed")
-        self._set_optional(sheet, headers, row_number, "Salary / CTC Range", "not disclosed")
+        self._set_optional(sheet, headers, row_number, "Location", app.location)
+        self._set_optional(sheet, headers, row_number, "Work Type", app.work_type or "not-disclosed")
+        self._set_optional(sheet, headers, row_number, "Salary / CTC Range", app.salary or "not disclosed")
         self._set_if_present(sheet, headers, row_number, "Date Applied", _as_excel_date(app.email_date) or today)
         self._set_if_present(sheet, headers, row_number, "Application Status", app.email_type)
         self._set_if_present(sheet, headers, row_number, "Notes / Remarks", app.notes)
@@ -245,16 +332,15 @@ class ExcelApplicationStore:
         self._fill_blank(sheet, headers, row_number, "Position / Role", app.position)
         self._fill_blank(sheet, headers, row_number, "Job ID", app.job_id)
         self._fill_blank(sheet, headers, row_number, "Job Link", app.job_link)
+        self._fill_blank_optional(sheet, headers, row_number, "Location", app.location)
+        self._fill_blank_optional(sheet, headers, row_number, "Work Type", app.work_type)
+        self._fill_blank_optional(sheet, headers, row_number, "Salary / CTC Range", app.salary)
         self._fill_blank(sheet, headers, row_number, "Date Applied", _as_excel_date(app.email_date))
         self._set_optional(sheet, headers, row_number, "Last Updated", today)
         self._append_note(sheet, headers, row_number, app.notes, today)
 
     def _next_insert_row(self, sheet: Worksheet, headers: dict[str, int]) -> int:
-        last_data_row = 1
-        for row_number in range(2, sheet.max_row + 1):
-            if self._row_has_application_data(sheet, headers, row_number):
-                last_data_row = row_number
-        return last_data_row + 1
+        return self._last_application_data_row(sheet, headers) + 1
 
     def _row_has_application_data(
         self,
@@ -348,9 +434,28 @@ class ExcelApplicationStore:
         column_name: str,
         value: Any,
     ) -> None:
+        if value is None:
+            return
         column = headers.get(_normalize_header(column_name))
         if column:
             sheet.cell(row=row_number, column=column).value = value
+
+    def _fill_blank_optional(
+        self,
+        sheet: Worksheet,
+        headers: dict[str, int],
+        row_number: int,
+        column_name: str,
+        value: Any,
+    ) -> None:
+        if value is None:
+            return
+        column = headers.get(_normalize_header(column_name))
+        if not column:
+            return
+        cell = sheet.cell(row=row_number, column=column)
+        if cell.value in (None, "", "not-disclosed", "not disclosed"):
+            cell.value = value
 
     def _append_note(
         self,
